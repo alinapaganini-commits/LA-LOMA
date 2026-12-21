@@ -51,6 +51,17 @@ h3{font-size:13px;text-transform:uppercase;letter-spacing:.07em;color:var(--mute
 .tile .label{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
 .tile .num{font-size:24px;font-weight:700;margin-top:4px}
 .tile .note{color:var(--muted);font-size:12px;margin-top:2px}
+.avisos{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-bottom:16px}
+.aviso{border:1px solid;border-radius:var(--radius);padding:14px 16px;background:var(--av-bg);border-color:var(--av-line);color:var(--fg)}
+.aviso h3{margin:0;color:var(--av);font-family:var(--body);font-size:15px;letter-spacing:0;text-transform:none}
+.aviso .num{font-size:26px;font-weight:700;color:var(--av);line-height:1.2;margin:2px 0 6px}
+.aviso ul{margin:0;padding-left:18px}.aviso li{margin:3px 0}
+.aviso .pie{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.aviso.rojo{--av:var(--bad);--av-bg:var(--bad-soft);--av-line:color-mix(in srgb,var(--bad) 30%,transparent)}
+.aviso.violeta{--av:#6b3fb8;--av-bg:#efe8fa;--av-line:#d6c7f0}
+.aviso.verde{--av:var(--good);--av-bg:var(--good-soft);--av-line:color-mix(in srgb,var(--good) 30%,transparent)}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .aviso.violeta{--av:#b89af0;--av-bg:#261d38;--av-line:#3d2f5a}}
+:root[data-theme="dark"] .aviso.violeta{--av:#b89af0;--av-bg:#261d38;--av-line:#3d2f5a}
 .row2{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start}
 form.f{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
 form.f .wide{grid-column:1/-1}
@@ -204,7 +215,7 @@ let db = null, dl = true;
 let tab = "resumen";
 const ui = {editing: {}, ccSel: {}, ccModo: {}, ccMonto: {}, ccAprox: {}, pgFecha: {}, pgRef: {}, pgArch: {}, sistemaFil: "faltan", ccForm: null, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resGrupos: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, libPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null, pagarBaja: null, despagarBaja: null, provQ: "", provSel: null, provEditar: false, novAbierta: null, novVer: new Set(), novDraft: {}, temasPdfPreg: false, pdfConNov: true, mpAbierto: null, mpPer: "todo", mpDesde: "", mpHasta: "", ult7: new Set()};
 
-const TABS = [["resumen","Resumen"],["cfuerte","Plata de caja fuerte"],["adelantos","Adelantos"],["libres","Horas extra y días libres"],["personal","Personal"],["bajas","Bajas"],["pagos","Pagos y vencimientos"],["proveedores","Proveedores"],["cobros","Cobros"],["temas","Temas internos"],["ajustes","Ajustes"],["usuarios","Usuarios"]];
+const TABS = [["resumen","Inicio"],["cfuerte","Plata de caja fuerte"],["adelantos","Adelantos"],["libres","Horas extra y días libres"],["personal","Personal"],["bajas","Bajas"],["pagos","Pagos y vencimientos"],["proveedores","Proveedores"],["cobros","Cobros"],["temas","Temas internos"],["ajustes","Ajustes"],["usuarios","Usuarios"]];
 
 /* ---------- cálculos ---------- */
 const enPesos = (monto, moneda, cot) => moneda === "US$" ? (monto || 0) * (cot || S.cfg.cotizacion) : (monto || 0);
@@ -817,6 +828,30 @@ async function guardarPriv(pid, d, old) {
   return true;
 }
 
+/* Inicio: avisos de lo que hay que atender (carnés y pagos). Solo sale lo que la persona tiene permiso de ver. */
+function vAvisos() {
+  const out = [];
+  if (niv("personal")) {
+    const lista = [];
+    S.personal.filter(p => estadoPersona(p) !== "Baja").forEach(p => CARNES.forEach(([k, l]) => { const c = carneEst(p[k]); if (c.alerta) lista.push({p, l, c, f: p[k]}); }));
+    lista.sort((a, b) => a.f < b.f ? -1 : 1);
+    if (lista.length) out.push(`<div class="aviso rojo"><h3>Carnés vencidos o por vencer</h3><div class="num">${lista.length}</div>
+      <ul>${lista.map(x => `<li><a href="#" data-act="irPer" data-id="${esc(x.p.id)}" style="color:inherit"><b>${esc(x.p.nombre)}</b></a>: ${esc(x.l.toLowerCase())} <span class="pill ${x.c.cls}">${esc(x.c.txt)}</span></li>`).join("")}</ul>
+      <div class="pie muted small">Avisa 30 días antes. Tocá un nombre para ver su ficha.</div></div>`);
+  }
+  if (niv("pagos")) {
+    const lim = addDays(today(), 7);
+    const venc = sortBy(S.pagos.filter(p => p.estado !== "Pagado" && p.vencimiento && p.vencimiento <= lim), "vencimiento");
+    if (venc.length) {
+      const tp = venc.filter(p => p.moneda !== "US$").reduce((s, p) => s + (p.monto || 0), 0), tu = venc.filter(p => p.moneda === "US$").reduce((s, p) => s + (p.monto || 0), 0);
+      out.push(`<div class="aviso violeta"><h3>Pagos vencidos o que vencen esta semana</h3><div class="num">${pesos(tp)}${tu ? ` <span style="font-size:.6em">+ ${usd(tu)}</span>` : ""}</div>
+      <ul>${venc.map(p => `<li>${esc(p.proveedor)}${p.concepto ? ` <span class="muted small">${esc(p.concepto)}</span>` : ""} ${vencPill(p.vencimiento)} <span class="muted small">${montoVenc(p)}</span></li>`).join("")}</ul>
+      <div class="pie"><button class="b small" type="button" data-act="irPagos">Ir a Pagos</button></div></div>`);
+    }
+  }
+  if (!out.length && (niv("personal") || niv("pagos"))) out.push(`<div class="aviso verde"><h3>Todo al día</h3><p style="margin:4px 0 0">No hay carnés por vencer ni pagos para esta semana.</p></div>`);
+  return out.length ? `<div class="avisos">${out.join("")}</div>` : "";
+}
 function vResumen() {
   const cft = cfTotales(), sem = cajaTotales(monday(today())), semN = cajaTotales(monday(today()), CF);
   const adel = S.adelantos.filter(a => a.estado === "Entregado" && !a.descontado).reduce((s, a) => s + (a.monto || 0), 0);
@@ -828,13 +863,15 @@ function vResumen() {
   const venc = sortBy(pend.filter(p => p.vencimiento && p.vencimiento <= lim), "vencimiento");
   const ps = semanaPropina(monday(today()));
   return `
+  <h2 style="margin:4px 0 2px">Hola, ${esc(String(S.perfil?.nombre || "").split(" ")[0])}</h2>
+  <p class="muted" style="margin:0 0 14px">${(s => s[0].toUpperCase() + s.slice(1))(new Date().toLocaleDateString("es-UY", {weekday: "long", day: "numeric", month: "long"}))}</p>
+  ${vAvisos()}
   <div class="grid">
     ${niv("cfuerte") ? `<div class="card tile click" data-act="irCF" style="cursor:pointer"><div class="label">Plata de caja fuerte</div><div class="num">${pesos(cft.pesos)}</div>${cft.usd ? `<div class="num" style="font-size:1.1em">+ ${usd(cft.usd)}</div>` : ""}<div class="note">Total en pesos ${pesos(cft.equiv)} a $${nf0.format(S.cfg.cotizacion)} · Fondo de dueños + Retiros de caja + lo cargado desde la unión${movPend().length ? " · " + pesos(movPend().reduce((t, m) => t + movEq(m), 0)) + " por pagar" : ""}</div>${notaRes(CF)}</div>` : ""}
     ${niv("adelantos") ? `<div class="card tile"><div class="label">Adelantos a descontar</div><div class="num">${pesos(adel)}</div><div class="note">${pendEnt.length ? pendEnt.length + " sin entregar (" + pesos(pendEnt.reduce((s,a)=>s+(a.monto||0),0)) + ")" : "Todos entregados"}</div></div>` : ""}
     ${niv("pagos") ? `<div class="card tile"><div class="label">Deuda pendiente</div><div class="num">${pesos(deudaP)}</div><div class="note">y ${usd(deudaU)} · ${pend.length} pagos</div></div>` : ""}
   </div>
   <div class="row2">
-    ${niv("pagos") ? `<div class="card"><h3>Vencimientos hasta el ${fmtD(lim)}</h3>${venc.length ? `<div class="tbl-wrap"><table><thead><tr><th>Vence</th><th>Concepto</th><th class="n">Monto</th></tr></thead><tbody>${venc.map(p => `<tr><td>${vencPill(p.vencimiento)}</td><td>${esc(p.proveedor)}<div class="muted small">${esc(p.concepto || "")}</div></td><td class="n">${montoVenc(p)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">Nada vence en los próximos 7 días.</div>`}</div>` : ""}
     <div class="card"><h3>Esta semana</h3><dl class="kv">
       ${niv("cfuerte") ? `<dt>Gastos de caja desde el lunes ${fmtD(monday(today()))}</dt><dd>${pesos(sem.egr + semN.egr)}</dd>` : ""}
       ${niv("propinas") ? `<dt>Propina con tarjeta</dt><dd>${pesos(ps.total)}</dd>
@@ -2497,6 +2534,8 @@ document.addEventListener("click", async ev => {
     case "copiarCta": { ev.stopPropagation?.(); const v = (S.proveedores || []).find(p => p.id === id); if (v) copiarTexto([v.nombre, v.rut ? "RUT " + v.rut : "", provCtaTxt(v)].filter(Boolean).join("\n")); break; }
     case "goPago": tab = "pagos"; ui.editing = {pago: id}; ui.pagando = null; render(); window.scrollTo(0, 0); break;
     case "editMov": tab = "cfuerte"; ui.editing = {mov: id}; render(); $("#fMov")?.scrollIntoView({block: "center"}); break;
+    case "irPer": ev.preventDefault?.(); tab = "personal"; ui.editing = {per: id}; ui.perEditar = false; ui.bajaAbierta = null; render(); window.scrollTo(0, 0); break;
+    case "irPagos": tab = "pagos"; ui.editing = {}; render(); window.scrollTo(0, 0); break;
     case "irCF": tab = "cfuerte"; ui.editing = {}; render(); window.scrollTo(0, 0); break;
     case "cancelMov": ui.editing.mov = null; render(); break;
     case "pagarMov": if (await patch("movimientos", id, {estado: "Pagado", fecha: today()})) { const sp = S.movimientos.find(m => m.id === id)?.semanaPropina; toast(sp && await chequearPropEntregada(sp, id) ? "Pagado y descontado de la caja fuerte. La propina de esa semana quedó entregada" : "Marcado como pagado hoy, ya se descontó de la caja fuerte"); } break;
