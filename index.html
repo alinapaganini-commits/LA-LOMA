@@ -215,7 +215,7 @@ let db = null, dl = true;
 let tab = "resumen";
 const ui = {editing: {}, ccSel: {}, ccModo: {}, ccMonto: {}, ccAprox: {}, pgFecha: {}, pgRef: {}, pgArch: {}, sistemaFil: "faltan", ccForm: null, propDraft: {}, formasDraft: null, formasFor: null, gruposAbiertos: new Set(), resHechas: new Set(), resGrupos: new Set(), resFicha: null, abiertos: new Set(), adelPara: null, libPara: null, perEditar: false, bajaAbierta: null, bpsVer: false, bpsRecien: [], personalQ: "", personalEstado: "activos", personalSector: "", ocultarSueldos: true, pagosEstado: "pendiente", pgDet: new Set(), pdfPreg: false, notaEdit: null, pdfConNotas: true, notaDraft: {}, semana: monday(today()), movSemana: "", bajasFil: "pendientes", bajaSel: null, pagarBaja: null, despagarBaja: null, provQ: "", provSel: null, provEditar: false, novAbierta: null, novVer: new Set(), novDraft: {}, temasPdfPreg: false, pdfConNov: true, mpAbierto: null, mpPer: "todo", mpDesde: "", mpHasta: "", ult7: new Set()};
 
-const TABS = [["resumen","Inicio"],["cfuerte","Plata de caja fuerte"],["adelantos","Adelantos"],["libres","Horas extra y días libres"],["personal","Personal"],["bajas","Bajas"],["pagos","Pagos y vencimientos"],["proveedores","Proveedores"],["cobros","Cobros"],["temas","Temas internos"],["ajustes","Ajustes"],["usuarios","Usuarios"]];
+const TABS = [["resumen","Inicio"],["adelantos","Adelantos"],["libres","Horas extra y días libres"],["personal","Personal"],["bajas","Bajas"],["pagos","Pagos y vencimientos"],["proveedores","Proveedores"],["cobros","Cobros"],["temas","Temas internos"],["ajustes","Ajustes"],["usuarios","Usuarios"]];
 
 /* ---------- cálculos ---------- */
 const enPesos = (monto, moneda, cot) => moneda === "US$" ? (monto || 0) * (cot || S.cfg.cotizacion) : (monto || 0);
@@ -226,6 +226,8 @@ const movMonto = (m, sg) => { const i = movImp(m); return [i.p ? (sg || "") + pe
 /* Plata de caja fuerte (16/12/2026): Fondo de dueños y Retiros de caja se suman en un solo saldo.
    Lo nuevo se guarda en movimientos con cuenta = "Plata de caja fuerte"; lo viejo queda como estaba (movimientos sin cuenta = Fondo de dueños, cajaFuerte = Retiros de caja). */
 const FD = "Fondo de dueños", RC = "Retiros de caja", CF = "Plata de caja fuerte";
+const USA_CF = false; // La Loma no usa la Plata de caja fuerte: se esconde la pestaña y la opción en Pagos, Adelantos y Bajas
+const sinCF = a => USA_CF ? a : a.filter(x => x !== CF);
 const movCuenta = m => m?.cuenta === CF ? CF : FD;
 const cuentaCF = fuente => fuente === CF ? {cuenta: CF} : {};
 function cajaTotales(desde, cuenta = FD) {
@@ -244,7 +246,7 @@ function ajusteArq(cuenta) {
 const deRetiros = a => a.origen === "Retiros de caja";
 const deCF = a => a.origen === CF;
 /* adelantos: Transferencia bancaria u Otros no tocan la Plata de caja fuerte. Fondo de dueños y Retiros de caja quedan solo para los ya cargados */
-const ADEL_ORIGEN = [CF, "Transferencia bancaria", "Otros"];
+const ADEL_ORIGEN = sinCF([CF, "Transferencia bancaria", "Otros"]);
 /* opciones de un selector de origen: las de ahora y, si el registro ya tenía una vieja, también esa */
 const conVieja = (lista, actual) => actual && !lista.includes(actual) ? [...lista, actual] : lista;
 const deFondo = a => (a.origen || "Fondo de dueños") === "Fondo de dueños";
@@ -417,9 +419,9 @@ async function patch(col, id, data) {
   try { await db.collection(col).doc(id).update({...data, actualizado: new Date().toISOString()}); return true; }
   catch (e) { toast("No se pudo guardar, probá de nuevo"); return false; }
 }
-const DESDES0 = [CF, NEGOCIO.otroPagador, "Otra"];
+const DESDES0 = sinCF([CF, NEGOCIO.otroPagador, "Otra"]);
 const DESDES_VIEJOS = [FD, RC, "Varias formas"];
-const desdes = actual => [...DESDES0.slice(0, 2), ...[...new Set(S.pagos.map(p => p.pagadoDesde).filter(x => x && !DESDES0.includes(x) && !DESDES_VIEJOS.includes(x)))].sort(), "Otra", ...(DESDES_VIEJOS.includes(actual) ? [actual] : [])];
+const desdes = actual => [...DESDES0.filter(x => x !== "Otra"), ...[...new Set(S.pagos.map(p => p.pagadoDesde).filter(x => x && !DESDES0.includes(x) && !DESDES_VIEJOS.includes(x)))].sort(), "Otra", ...(DESDES_VIEJOS.includes(actual) ? [actual] : [])];
 const desdeLbl = x => x === "Otra" ? "Otra (banco)" : x;
 async function registrarSalida(pg, desde, fecha) {
   const usdP = pg.moneda === "US$";
@@ -428,7 +430,7 @@ async function registrarSalida(pg, desde, fecha) {
   return true;
 }
 const FP_TIPOS = ["Transferencia", "Cheque", "Efectivo", "Otra"];
-const FP_DESDE = [CF, "Otro efectivo"];
+const FP_DESDE = sinCF([CF, "Otro efectivo"]);
 const formasDe = p => Array.isArray(p?.formas) ? p.formas : [];
 const sumaFormas = fs => fs.reduce((t, f) => t + (Number(f.monto) || 0), 0);
 const restante = p => { const fs = formasDe(p); return fs.length ? Math.max(0, (p.monto ?? sumaFormas(fs)) - sumaFormas(fs.filter(f => f.hecha))) : (p.monto || 0); };
@@ -552,7 +554,7 @@ function fpRowsHtml(fs, moneda) {
     <label class="small" style="display:flex;flex-direction:column;gap:2px">Forma<select data-fp="tipo" aria-label="Forma de pago ${i + 1}" style="width:auto">${opts(FP_TIPOS, x.tipo || "Transferencia")}</select></label>
     <label class="small" style="display:flex;flex-direction:column;gap:2px">Monto ${moneda === "US$" ? "US$" : "$"}<input data-fp="monto" inputmode="decimal" aria-label="Monto ${i + 1}" value="${x.monto ?? ""}" style="width:120px"></label>
     <label class="small" style="display:flex;flex-direction:column;gap:2px">Fecha de pago<input data-fp="fecha" type="date" aria-label="Fecha de pago ${i + 1}" value="${esc(x.fecha || "")}" style="width:auto"></label>
-    <label class="small fpDesdeL" style="display:flex;flex-direction:column;gap:2px" ${x.tipo === "Efectivo" ? "" : "hidden"}>Sale de<select data-fp="desde" aria-label="De dónde sale el efectivo ${i + 1}" style="width:auto">${opts(conVieja(FP_DESDE, x.desde), x.desde || CF)}</select></label>
+    <label class="small fpDesdeL" style="display:flex;flex-direction:column;gap:2px" ${x.tipo === "Efectivo" ? "" : "hidden"}>Sale de<select data-fp="desde" aria-label="De dónde sale el efectivo ${i + 1}" style="width:auto">${opts(conVieja(FP_DESDE, x.desde), x.desde || FP_DESDE[0])}</select></label>
     <label class="small fpDesdeL" style="display:flex;flex-direction:column;gap:2px" ${x.tipo === "Efectivo" ? "" : "hidden"}>Para qué<input data-fp="para" aria-label="Para qué es la plata ${i + 1}" value="${esc(x.para || "")}" placeholder="Opcional" style="width:160px"></label>
     <label class="small" style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-fp="hecha" ${x.hecha ? "checked" : ""} style="width:auto"> Hecha</label>
     <button class="b small" type="button" data-act="fpDel" data-i="${i}">Quitar</button></div>`).join("");
@@ -769,11 +771,12 @@ const bancoSelect = (attrs, val) => { const v = String(val || "").trim(), m = ba
   return `<select ${attrs}><option value="">Elegí el banco…</option>${v && !m ? `<option value="${esc(v)}" selected>${esc(v)} (como estaba cargado)</option>` : ""}${BANCOS.map(([b]) => b === m ? `<option value="${esc(v)}" selected>${esc(b)}</option>` : `<option value="${esc(b)}">${esc(b)}</option>`).join("")}</select>${v && m && v !== m ? `<span class="muted small">Cargado antes como: ${esc(v)}</span>` : ""}`; };
 const CATS = ["Aporte de socio","Retiro de caja del restorán","Venta","Jornal","Sueldo","Proveedor","Compra","Ajuste","Otro"];
 const NIV = {no: 0, ver: 1, cargar: 2, editar: 3};
-const SECS = [["resumen","Resumen"],["caja","Plata de caja fuerte"],["fuerte","Plata de caja fuerte (permiso viejo de Retiros de caja)"],["adelantos","Adelantos"],["libres","Horas extra y días libres"],["personal","Personal y Bajas"],["pagos","Pagos y vencimientos"],["cobros","Cobros"],["temas","Temas internos"]];
+const SECS = [["resumen","Resumen"],["adelantos","Adelantos"],["libres","Horas extra y días libres"],["personal","Personal y Bajas"],["pagos","Pagos y vencimientos"],["cobros","Cobros"],["temas","Temas internos"]];
 const PRIV = [["sueldos","Sueldos (y liquidaciones en Bajas)"],["documentos","Documento, teléfono y nacimiento"],["cuentas","Cuenta bancaria"],["contacto","Email, domicilio y contacto de emergencia"]];
 function nivelDe(perfil, sec) {
   if (!perfil) return 0;
-  if (sec === "propinas") return 0; // La Loma no maneja propinas
+  if (sec === "propinas") return 0;
+  if (!USA_CF && (sec === "cfuerte" || sec === "caja" || sec === "fuerte")) return 0; // La Loma no maneja propinas
   if (perfil.rol === "admin") return 3;
   if (sec === "ajustes" || sec === "usuarios") return 0;
   if (sec === "bajas") return privDe(perfil, "sueldos") ? nivelDe(perfil, "personal") : 0;
@@ -1162,7 +1165,7 @@ function vAdelantos() {
       ${niv("personal") >= 2 ? `<div class="fl small muted" style="align-self:end">¿No está en la lista? <button class="b small" type="button" data-act="perDesdeAdel">Crearla en Personal</button></div>` : ""}
       <label class="fl">Fecha<input id="ad_fecha" name="fecha" type="date" required value="${esc(e.fecha || today())}"></label>
       <label class="fl">Monto<span style="display:flex;gap:6px"><select id="ad_mon" name="moneda" aria-label="Moneda" style="width:auto">${opts(["$", "US$"], e.dolares ? "US$" : "$")}</select><input id="ad_monto" name="monto" inputmode="decimal" required value="${e.dolares ?? e.monto ?? ""}" style="flex:1;min-width:0"></span><span class="muted small" id="ad_eq">${adelEqTxt(e.dolares ? "US$" : "$", e.dolares ?? e.monto, e.dolares ? e.cotizacion : null)}</span></label>
-      <label class="fl">¿De dónde sale la plata?<select id="ad_origen" name="origen" required>${opts(conVieja(ADEL_ORIGEN, e.origen || (e.id ? FD : "")), e.origen || (e.id ? FD : CF))}</select></label>
+      <label class="fl">¿De dónde sale la plata?<select id="ad_origen" name="origen" required>${opts(conVieja(ADEL_ORIGEN, e.origen || (e.id ? FD : "")), e.origen || (e.id ? FD : ADEL_ORIGEN[0]))}</select></label>
       <label class="fl">Estado<select id="ad_estado" name="estado">${opts(["Entregado","Pendiente de entrega"], e.estado || "Entregado")}</select></label>
       <label class="fl wide">Notas<input id="ad_notas" name="notas" value="${esc(e.notas || "")}"></label>
       <div class="btns wide"><button class="b primary" type="submit" ${roOnly(e.id ? 3 : 2)}>${e.id ? "Guardar cambios" : "Agregar adelanto"}</button>${e.id ? `<button class="b" type="button" data-act="compAdel" data-id="${e.id}">Comprobante (PDF)</button>` : ""}${e.id ? `<button class="b" type="button" data-act="cancelAdel">Cancelar</button><button class="b danger" type="button" ${roOnly(3)} data-act="delAdel" data-id="${e.id}">Borrar</button>` : ""}<span class="muted small">Un adelanto entregado desde la Plata de caja fuerte se descuenta de ese saldo (por transferencia bancaria u otros no la toca), y se descuenta completo del sueldo siguiente.</span></div>
@@ -1604,7 +1607,7 @@ function vPropinas() {
 }
 
 /* ---------- Bajas y liquidaciones ---------- */
-const LIQ_ORIGEN = [CF, "Transferencia del banco", "Otra"];
+const LIQ_ORIGEN = sinCF([CF, "Transferencia del banco", "Otra"]);
 const liqDe = p => (S.liquidaciones || []).find(l => l.id === p.id) || {};
 const liqPagada = p => liqDe(p).estado === "Pagada";
 const bajasTodas = () => sortBy(S.personal.filter(p => p.baja), "baja", -1);
@@ -2014,7 +2017,7 @@ function vPagosFecha() {
   }
   return plegCard("pagoFecha", "Pagos hechos por fecha", false) + cont + `</div>`;
 }
-const pagoAcciones = p => `${p.estado !== "Pagado" && formasDe(p).length ? (formasDe(p).filter(f => !f.hecha).length === 1 ? `<div class="btns" style="justify-content:flex-end"><button class="b small" type="button" data-act="formaHecha" data-id="${p.id}" ${roOnly(3)}>Marcar pagado</button><button class="b small" type="button" data-act="editPago" data-id="${p.id}">Ver formas</button></div>` : `<button class="b small" type="button" data-act="editPago" data-id="${p.id}">Ver formas</button>`) : p.estado !== "Pagado" ? (ui.pagando === p.id ? `<div class="small muted" style="margin-bottom:4px">¿De dónde sale la plata?</div><div class="btns" style="justify-content:flex-end"><button class="b small" data-act="pagarDesde" data-id="${p.id}" data-desde="${CF}">${CF}</button>${desdes().slice(1).map(x => `<button class="b small" data-act="pagarDesde" data-id="${p.id}" data-desde="${esc(x)}">${esc(desdeLbl(x))}</button>`).join("")}<button class="b small" data-act="editPago" data-id="${p.id}" data-nuevo="1">+ Otra forma…</button><button class="b small" data-act="pagarCancel">Cancelar</button></div>` : `<button class="b small" data-act="pagar" data-id="${p.id}" ${roOnly(3)} ${p.monto == null ? "disabled title=\"Primero poné el monto\"" : ""}>Marcar pagado</button>`) : `<span class="muted small">${esc(p.pagadoDesde ? desdeLbl(p.pagadoDesde) : "")}${p.fechaPago ? "<br>" + fmtD(p.fechaPago) : ""}</span><div class="btns" style="justify-content:flex-end"><button class="b small" type="button" data-act="compPago" data-id="${p.id}">Comprobante</button><button class="b small" type="button" data-act="editPago" data-id="${p.id}">Ver / editar</button></div>`}`;
+const pagoAcciones = p => `${p.estado !== "Pagado" && formasDe(p).length ? (formasDe(p).filter(f => !f.hecha).length === 1 ? `<div class="btns" style="justify-content:flex-end"><button class="b small" type="button" data-act="formaHecha" data-id="${p.id}" ${roOnly(3)}>Marcar pagado</button><button class="b small" type="button" data-act="editPago" data-id="${p.id}">Ver formas</button></div>` : `<button class="b small" type="button" data-act="editPago" data-id="${p.id}">Ver formas</button>`) : p.estado !== "Pagado" ? (ui.pagando === p.id ? `<div class="small muted" style="margin-bottom:4px">¿De dónde sale la plata?</div><div class="btns" style="justify-content:flex-end">${desdes().map(x => `<button class="b small" data-act="pagarDesde" data-id="${p.id}" data-desde="${esc(x)}">${esc(desdeLbl(x))}</button>`).join("")}<button class="b small" data-act="editPago" data-id="${p.id}" data-nuevo="1">+ Otra forma…</button><button class="b small" data-act="pagarCancel">Cancelar</button></div>` : `<button class="b small" data-act="pagar" data-id="${p.id}" ${roOnly(3)} ${p.monto == null ? "disabled title=\"Primero poné el monto\"" : ""}>Marcar pagado</button>`) : `<span class="muted small">${esc(p.pagadoDesde ? desdeLbl(p.pagadoDesde) : "")}${p.fechaPago ? "<br>" + fmtD(p.fechaPago) : ""}</span><div class="btns" style="justify-content:flex-end"><button class="b small" type="button" data-act="compPago" data-id="${p.id}">Comprobante</button><button class="b small" type="button" data-act="editPago" data-id="${p.id}">Ver / editar</button></div>`}`;
 function filaPago(p) {
   const fs = formasDe(p);
   const filas = [["Proveedor", esc(p.proveedor || "") + (p.tipo ? ` <span class="muted">· ${esc(p.tipo)}</span>` : "")], ["Concepto", esc(p.concepto || "")],
@@ -2092,15 +2095,15 @@ function vPagos() {
       <label class="fl">Vencimiento<input id="pg_venc" name="vencimiento" type="date" value="${esc(e.vencimiento || "")}"></label>
       <label class="fl">Se repite<select id="pg_rep" name="repetir"><option value="" ${e.repetir ? "" : "selected"}>No, es un pago único</option><option value="mensual" ${e.repetir === "mensual" ? "selected" : ""}>Todos los meses</option></select></label>
       <label class="fl pgSimple" ${fd.length ? "hidden" : ""}>Estado<select id="pg_est" name="estado">${opts(["Pendiente","Pagado"], e.estado || "Pendiente")}</select></label>
-      <label class="fl pgSimple pgRes" ${fd.length || e.estado === "Pagado" ? "hidden" : ""}>Reservar plata de<select id="pg_res" name="reservaDesde">${opts(["No reservar", ...FUENTES], "No reservar")}</select></label>
-      <label class="fl pgSimple pgRes" id="pg_resParaL" hidden>Para qué<input id="pg_resPara" name="reservaPara" placeholder="Opcional"></label>
+      <label class="fl pgSimple pgRes" ${USA_CF ? "" : 'style="display:none"'} ${fd.length || e.estado === "Pagado" ? "hidden" : ""}>Reservar plata de<select id="pg_res" name="reservaDesde">${opts(["No reservar", ...FUENTES], "No reservar")}</select></label>
+      <label class="fl pgSimple pgRes" ${USA_CF ? "" : 'style="display:none"'} id="pg_resParaL" hidden>Para qué<input id="pg_resPara" name="reservaPara" placeholder="Opcional"></label>
       <label class="fl pgPag" ${e.estado === "Pagado" && !fd.length ? "" : "hidden"}>Fecha de pago<input id="pg_fpag" name="fechaPago" type="date" value="${esc(e.fechaPago || today())}"></label>
-      <label class="fl pgPag" ${e.estado === "Pagado" && !fd.length ? "" : "hidden"}>¿De dónde salió la plata?<select id="pg_desde" name="pagadoDesde">${desdes(e.pagadoDesde).map(x => `<option value="${esc(x)}" ${(e.pagadoDesde || CF) === x ? "selected" : ""}>${esc(desdeLbl(x))}</option>`).join("")}<option value="__nuevo">+ Agregar otra forma de pago…</option></select></label>
+      <label class="fl pgPag" ${e.estado === "Pagado" && !fd.length ? "" : "hidden"}>¿De dónde salió la plata?<select id="pg_desde" name="pagadoDesde">${desdes(e.pagadoDesde).map(x => `<option value="${esc(x)}" ${(e.pagadoDesde || DESDES0[0]) === x ? "selected" : ""}>${esc(desdeLbl(x))}</option>`).join("")}<option value="__nuevo">+ Agregar otra forma de pago…</option></select></label>
       <label class="fl pgPag" ${e.estado === "Pagado" && !fd.length ? "" : "hidden"}>Referencia <span class="muted small">(opcional)</span><input id="pg_ref" name="referencia" value="${esc(e.referencia || "")}" placeholder="Nº de transferencia"></label>
       ${e.id && e.estado === "Pagado" ? `<div class="fl wide small">Comprobante del pago: ${compArchHtml(e) || subirCompBtn(e) || '<span class="muted">Sin comprobante</span>'}</div>` : ""}
       <label class="fl pgPag" id="pg_desdeNL" hidden>Nombre de la nueva forma de pago<input id="pg_desdeN" name="desdeNuevo" placeholder="Ej.: Pagó un dueño"></label>
       <div class="wide"><h3 style="margin:8px 0 4px">Formas de pago</h3>
-        <p class="muted small" style="margin:0 0 8px">Para pagar en partes, por ejemplo una entrega y dos cheques. Poné en Monto el total de la deuda y acá cada parte con su fecha de pago (cuándo se transfiere o se entrega el cheque), y tildá Hecha cuando se pague. El vencimiento pasa a ser el de la próxima parte pendiente, y el pago queda pagado recién cuando están todas hechas y suman el total. Mientras tanto sigue en Pendientes por el saldo. El efectivo del fondo o de los retiros queda reservado hasta que lo tildás como hecho, y ahí se descuenta solo.</p>
+        <p class="muted small" style="margin:0 0 8px">Para pagar en partes, por ejemplo una entrega y dos cheques. Poné en Monto el total de la deuda y acá cada parte con su fecha de pago (cuándo se transfiere o se entrega el cheque), y tildá Hecha cuando se pague. El vencimiento pasa a ser el de la próxima parte pendiente, y el pago queda pagado recién cuando están todas hechas y suman el total. Mientras tanto sigue en Pendientes por el saldo.${USA_CF ? " El efectivo del fondo o de los retiros queda reservado hasta que lo tildás como hecho, y ahí se descuenta solo." : ""}</p>
         <div id="fpRows">${fpRowsHtml(fd, e.moneda || "$")}</div>
         <div id="fpSuma" class="small" style="margin:4px 0 8px">${fpSumaTxt(fd, e.monto ?? null, e.moneda || "$")}</div>
         <div class="btns"><button class="b small" type="button" data-act="fpAdd">+ Agregar forma de pago</button></div></div>
